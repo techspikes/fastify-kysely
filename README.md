@@ -27,12 +27,13 @@ npm i fastify@^5.12.9 kysely@^0.29.7 @electric-sql/pglite
 
 ### Compatibility
 
-| Plugin version | Fastify version | Kysely version |
-| -------------- | --------------- | -------------- |
-| `2.x`          | `^5.12.9`       | `^0.29.7`      |
+| Plugin version     | Fastify version | Kysely version |
+| ------------------ | --------------- | -------------- |
+| `1.0.3`            | `^5.12.9`       | `^0.29.7`      |
+| `1.0.1` to `1.0.2` | `^5.8.5`        | `^0.29.0`      |
 
 If your application pins Fastify below 5.12.9 or Kysely below 0.29.7,
-upgrade those dependencies before installing this version of the plugin.
+upgrade those dependencies before installing plugin version `1.0.3`.
 
 ## Usage
 
