@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.0.3] - 2026-12-13
 
+This release includes the changes originally prepared for the unpublished
+`v2.0.0`.
+
 ### Security
 
 - Require Fastify 5.12.9 or later within 5.x and Kysely 0.29.7 or later
