@@ -16,7 +16,7 @@ async function fastifyKyselyPlugin (fastify, options) {
 }
 
 const fastifyKysely = fp(fastifyKyselyPlugin, {
-  fastify: '5.x',
+  fastify: '^5.12.9',
   name: 'techspikes/fastify-kysely',
 })
 

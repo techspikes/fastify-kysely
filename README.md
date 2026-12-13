@@ -21,14 +21,17 @@ Install Kysely, Fastify, and the driver for your database as well. The example
 below uses PGlite, an embedded PostgreSQL-compatible database.
 
 ```sh
-npm i fastify kysely @electric-sql/pglite
+npm i fastify@^5.12.9 kysely@^0.29.7 @electric-sql/pglite
 ```
 
 ### Compatibility
 
 | Plugin version | Fastify version | Kysely version |
 | -------------- | --------------- | -------------- |
-| `^1.0.x` | `^5.x` | `^0.29.x` |
+| `2.x`          | `^5.12.9`       | `^0.29.7`      |
+
+If your application pins Fastify below 5.12.9 or Kysely below 0.29.7,
+upgrade those dependencies before installing this version of the plugin.
 
 ## Usage
 
