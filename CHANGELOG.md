@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-31
+
+### Added
+
+- Expose the shared database through `app.db` and `request.server.db`.
+- Accept `createDb` and `destroyDb` callbacks as an alternative to a Kysely dialect.
+- Add `decorateRequest: true` to enable the `request.db` compatibility decorator.
+
+### Changed
+
+- Accept Fastify 5.0.0 or later within the 5.x series.
+- Default to the Fastify instance decorator. Handlers that use `request.db`
+  can switch to `request.server.db` or register with `decorateRequest: true`.
+  TypeScript declares `request.db` as optional.
+- Model `FastifyKyselyOptions` as a union of the dialect and lifecycle options.
+- Reject instance and enabled request decorator collisions before creating the database.
+
 ## [1.0.4] - 2026-12-31
 
 ### Security

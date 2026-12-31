@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
-import { PGliteDialect } from 'kysely'
+import { Kysely, PGliteDialect } from 'kysely'
 import Fastify from 'fastify'
 import fastifyKysely from '../index.js'
 
+// Use an isolated dialect for each registration.
 function dialect () {
-  // Use an in-memory database so plugin registration can be tested without I/O.
-  return new PGliteDialect({ pglite: new PGlite() })
+  return new PGliteDialect({ pglite: () => new PGlite() })
 }
 
 test('connects to PGlite', async (t) => {
@@ -20,10 +20,10 @@ test('connects to PGlite', async (t) => {
   // Register the plugin with an isolated, in-memory PGlite database.
   await app.register(fastifyKysely, { dialect: dialect() })
 
-  // A tiny health endpoint proves that request.db can execute a SQL query.
+  // A tiny health endpoint proves that request.server.db can execute a SQL query.
   app.get('/health', async (req) => {
     // Execute a simple query through the database attached to the request.
-    return req.db
+    return req.server.db
       .selectNoFrom((eb) => eb.val('1').as('one'))
       .executeTakeFirstOrThrow()
   })
@@ -36,6 +36,125 @@ test('connects to PGlite', async (t) => {
   assert.deepEqual(response.json(), { one: '1' })
 })
 
+test('reads the same data from root and child routes and closes the DB on shutdown', async (t) => {
+  // Start with a fresh Fastify scope for the root and child routes.
+  const app = Fastify()
+
+  // Close the app after the test even if an assertion fails.
+  t.after(() => app.close())
+
+  // Use the default instance decorator with the dialect form.
+  app.register(fastifyKysely, { dialect: dialect() })
+
+  // Query through the database available to each route.
+  app.get('/', async (request) => {
+    return request.server.db.selectFrom('items').select('name').executeTakeFirstOrThrow()
+  })
+
+  // Register a route in a child scope to verify it can query the shared database.
+  app.register(async (child) => {
+    child.get('/child', async (request) => {
+      return request.server.db.selectFrom('items').select('name').executeTakeFirstOrThrow()
+    })
+  })
+
+  // Seed a row through the instance decorator before either request runs.
+  await app.ready()
+  await app.db.schema.createTable('items').addColumn('name', 'text').execute()
+  await app.db.insertInto('items').values({ name: 'shared' }).execute()
+
+  // Both routes return the row seeded in the same in-memory database.
+  const root = await app.inject('/')
+  assert.equal(root.statusCode, 200)
+  assert.deepEqual(root.json(), { name: 'shared' })
+
+  // The route registered in the child scope can also read the seeded data.
+  const child = await app.inject('/child')
+  assert.equal(child.statusCode, 200)
+  assert.deepEqual(child.json(), { name: 'shared' })
+
+  // The database rejects further queries after Fastify closes.
+  await app.close()
+  await assert.rejects(app.db.selectFrom('items').select('name').execute(), /destroyed/)
+})
+
+test('reads data through request.db when decorateRequest is enabled', async (t) => {
+  // Arrange cleanup for the database owned by this app.
+  const app = Fastify()
+
+  // Close the app after the test even if an assertion fails.
+  t.after(() => app.close())
+
+  // Enable the request decorator for this registration.
+  app.register(fastifyKysely, { dialect: dialect(), decorateRequest: true })
+
+  // Query through the request decorator instead of the instance access path.
+  app.get('/', async (request) => {
+    return request.db.selectFrom('items').select('name').executeTakeFirstOrThrow()
+  })
+
+  // Seed data through the instance decorator.
+  await app.ready()
+  await app.db.schema.createTable('items').addColumn('name', 'text').execute()
+  await app.db.insertInto('items').values({ name: 'shared' }).execute()
+
+  // The request decorator reads the row written through app.db.
+  const response = await app.inject('/')
+  assert.equal(response.statusCode, 200)
+  assert.deepEqual(response.json(), { name: 'shared' })
+})
+
+test('queries PGlite created by createDb and closes it through destroyDb', async (t) => {
+  const app = Fastify()
+
+  // Close the app after the test even if an assertion fails.
+  t.after(() => app.close())
+
+  // Build and populate the database asynchronously before handing it to Fastify.
+  app.register(fastifyKysely, {
+    async createDb () {
+      const db = new Kysely({ dialect: dialect() })
+      await db.schema.createTable('items').addColumn('name', 'text').execute()
+      await db.insertInto('items').values({ name: 'created by factory' }).execute()
+      return db
+    },
+    destroyDb: (db) => db.destroy(),
+  })
+
+  // Query data that is only available after the factory has finished.
+  app.get('/items', async (request) => {
+    return request.server.db.selectFrom('items').select('name').executeTakeFirstOrThrow()
+  })
+
+  // The first request sees the factory's initialized database.
+  const response = await app.inject('/items')
+  assert.equal(response.statusCode, 200)
+  assert.deepEqual(response.json(), { name: 'created by factory' })
+
+  // The database rejects further queries after Fastify closes.
+  await app.close()
+  await assert.rejects(app.db.selectFrom('items').select('name').execute(), /destroyed/)
+})
+
+test('propagates destroyDb errors to the caller of app.close()', async () => {
+  const app = Fastify()
+
+  // Boot with a real database and a cleanup callback that reports an error.
+  app.register(fastifyKysely, {
+    createDb: () => new Kysely({ dialect: dialect() }),
+    async destroyDb (db) {
+      // Dispose of the test database before simulating a shutdown error.
+      await db.destroy()
+      throw new Error('destruction failed')
+    },
+  })
+
+  // Open the connection successfully before testing error propagation on close.
+  await app.ready()
+  await app.db.selectNoFrom((eb) => eb.lit(1).as('value')).execute()
+  await assert.rejects(app.close(), new Error('destruction failed'))
+})
+
 test('performs CRUD against an items table', async (t) => {
   // Create a new Fastify app for the REST API CRUD test.
   const app = Fastify({ logger: false })
@@ -43,13 +162,13 @@ test('performs CRUD against an items table', async (t) => {
   // Close the app after all injected requests have completed.
   t.after(() => app.close())
 
-  // Register the plugin so every route can access request.db.
+  // Register the plugin so every route can access request.server.db.
   await app.register(fastifyKysely, { dialect: dialect() })
 
-  // The REST handlers exercise create, read, update, and delete through request.db.
+  // The REST handlers exercise create, read, update, and delete through request.server.db.
   app.post('/items', async (req, reply) => {
     // Create the items table on demand for this in-memory database.
-    await req.db.schema
+    await req.server.db.schema
       .createTable('items')
       .ifNotExists()
       .addColumn('name', 'varchar(255)')
@@ -57,10 +176,10 @@ test('performs CRUD against an items table', async (t) => {
       .execute()
 
     // Insert the item sent by the REST request body.
-    await req.db.insertInto('items').values(req.body).execute()
+    await req.server.db.insertInto('items').values(req.body).execute()
 
     // Read the inserted row back from PGlite.
-    const item = await req.db
+    const item = await req.server.db
       .selectFrom('items')
       .select(['name', 'price'])
       .where('name', '=', req.body.name)
@@ -73,7 +192,7 @@ test('performs CRUD against an items table', async (t) => {
   // Expose a read endpoint for one item by name.
   app.get('/items/:name', async (req, reply) => {
     // Look up the requested item in PGlite.
-    const item = await req.db
+    const item = await req.server.db
       .selectFrom('items')
       .select(['name', 'price'])
       .where('name', '=', req.params.name)
@@ -89,14 +208,14 @@ test('performs CRUD against an items table', async (t) => {
   // Expose an update endpoint for one item by name.
   app.patch('/items/:name', async (req, reply) => {
     // Apply the partial update from the request body.
-    await req.db
+    await req.server.db
       .updateTable('items')
       .set(req.body)
       .where('name', '=', req.params.name)
       .execute()
 
     // Fetch the row after the update so the API returns the current state.
-    const item = await req.db
+    const item = await req.server.db
       .selectFrom('items')
       .select(['name', 'price'])
       .where('name', '=', req.params.name)
@@ -112,7 +231,7 @@ test('performs CRUD against an items table', async (t) => {
   // Expose a delete endpoint for one item by name.
   app.delete('/items/:name', async (req, reply) => {
     // Delete the requested row.
-    await req.db.deleteFrom('items').where('name', '=', req.params.name).execute()
+    await req.server.db.deleteFrom('items').where('name', '=', req.params.name).execute()
 
     // REST delete succeeds with an empty 204 response.
     return reply.code(204).send()
