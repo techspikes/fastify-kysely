@@ -14,13 +14,6 @@ database lifecycle so application code can focus on queries.
 npm i @techspikes/fastify-kysely
 ```
 
-Install Kysely, Fastify, and the driver for your database as well. The example
-below uses PGlite, an embedded PostgreSQL-compatible database.
-
-```sh
-npm i fastify@^5.12.10 kysely@^0.29.7 @electric-sql/pglite
-```
-
 ### Compatibility
 
 For production, use a Fastify release that includes the latest security fixes.
@@ -115,10 +108,12 @@ scope already has or inherits an instance `db` decorator, startup fails with
 request decoration enabled, an existing or inherited request `db` decorator
 causes the same startup error.
 
-### Enable auditing with a production preload
+## Switch databases by environment
 
-Use [@techspikes/attach](https://github.com/techspikes/attach) to register DB
-lifecycle callbacks in a Node.js preload.
+Install [@techspikes/attach](https://github.com/techspikes/attach) and use a
+Node.js preload to select PGlite for local development or PostgreSQL with the
+`pg` driver for production. Both preloads register the Lifecycle options
+under the same `database` key.
 
 ```js
 // local-db.mjs
@@ -134,34 +129,22 @@ register('database', {
 })
 ```
 
-The production preload assumes one Fastify app and uses PostgreSQL with the
-`pg` driver. Install [@techspikes/kysely-audit](https://github.com/techspikes/kysely-audit)
-and follow its Node.js and Kysely version requirements.
+For production, install `pg` and set `DATABASE_URL` to the PostgreSQL
+connection string.
 
 ```js
 // production-db.mjs
 import { register } from '@techspikes/attach'
 import { Kysely, PostgresDialect } from 'kysely'
-import { createAudit } from '@techspikes/kysely-audit'
 import pg from 'pg'
-
-const audit = createAudit({
-  tables: [{ table: 'items', key: 'id', keyType: 'integer' }],
-})
 
 register('database', {
   createDb: () => new Kysely({
-    dialect: audit.wrapDialect(new PostgresDialect({
+    dialect: new PostgresDialect({
       pool: new pg.Pool({ connectionString: process.env.DATABASE_URL }),
-    })),
+    }),
   }),
-  async destroyDb (db) {
-    try {
-      await db.destroy()
-    } finally {
-      await audit.close()
-    }
-  },
+  destroyDb: (db) => db.destroy(),
 })
 ```
 
@@ -190,6 +173,40 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 ```sh
 node --import ./local-db.mjs ./app.mjs
 node --import ./production-db.mjs ./app.mjs
+```
+
+## Enable auditing with a preload
+
+Use this preload in place of `production-db.mjs`. It registers the same
+`database` key and assumes one Fastify app with PostgreSQL. Install
+[@techspikes/kysely-audit](https://github.com/techspikes/kysely-audit)
+and follow its Node.js and Kysely version requirements.
+
+```js
+// audited-db.mjs
+import { register } from '@techspikes/attach'
+import { createAudit } from '@techspikes/kysely-audit'
+import { Kysely, PostgresDialect } from 'kysely'
+import pg from 'pg'
+
+const audit = createAudit({
+  tables: [{ table: 'items', key: 'id', keyType: 'integer' }],
+})
+
+register('database', {
+  createDb: () => new Kysely({
+    dialect: audit.wrapDialect(new PostgresDialect({
+      pool: new pg.Pool({ connectionString: process.env.DATABASE_URL }),
+    })),
+  }),
+  async destroyDb (db) {
+    try {
+      await db.destroy()
+    } finally {
+      await audit.close()
+    }
+  },
+})
 ```
 
 ## Exports
@@ -226,9 +243,7 @@ declare module '@techspikes/fastify-kysely' {
 
 After augmentation, `fastify.db` and `request.server.db` are typed as
 `Kysely<KyselyDatabase>`. If you provide `createDb()`, its returned instance
-must match the augmented schema. To type the registry key in the preload
-example, augment the attach `PreloadRegistry` with
-`database: FastifyKyselyOptions`.
+must match the augmented schema.
 
 ```ts
 fastify.get('/items/:name', async (request) => {
@@ -238,6 +253,23 @@ fastify.get('/items/:name', async (request) => {
     .where('name', '=', request.params.name)
     .executeTakeFirst()
 })
+```
+
+### Type the preload registry
+
+Augment `PreloadRegistry` in a TypeScript file included in your project.
+Then `register('database', options)` checks the options against
+`FastifyKyselyOptions`, and `use('database')` returns that type.
+
+```ts
+import '@techspikes/attach'
+import type { FastifyKyselyOptions } from '@techspikes/fastify-kysely'
+
+declare module '@techspikes/attach' {
+  interface PreloadRegistry {
+    database: FastifyKyselyOptions
+  }
+}
 ```
 
 ## Development
