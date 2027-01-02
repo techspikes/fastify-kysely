@@ -160,7 +160,11 @@ const app = Fastify()
 
 await app.register(fastifyKysely, use('database'))
 
-// Register routes here. They can use request.server.db.
+app.get('/health', async (request) => {
+  return request.server.db
+    .selectNoFrom((eb) => eb.lit(1).as('ok'))
+    .executeTakeFirstOrThrow()
+})
 
 await app.listen({ port: 3000 })
 
