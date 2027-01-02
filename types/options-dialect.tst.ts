@@ -25,8 +25,7 @@ test('accepts a dialect and optional Kysely plugins', () => {
   })
 })
 
-test('decorates FastifyInstance with db and optionally exposes it on requests', () => {
-  // Both instance access paths carry the database type. The request property depends on the opt-in flag.
+test('types the instance decorator and keeps request.db optional by default', () => {
   expect<FastifyInstance['db']>().type.toBe<Kysely<KyselyDatabase>>()
   expect<FastifyRequest['server']['db']>().type.toBe<Kysely<KyselyDatabase>>()
   expect<FastifyRequest['db']>().type.toBe<Kysely<KyselyDatabase> | undefined>()

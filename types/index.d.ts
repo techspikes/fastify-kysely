@@ -1,10 +1,10 @@
 import type { FastifyPluginAsync } from 'fastify'
 import type { Dialect, Kysely, KyselyConfig, KyselyPlugin } from 'kysely'
 
-export interface KyselyDatabase {}
-
-// Accept any Kysely schema until the application augments KyselyDatabase.
-type ManagedDatabase = Kysely<keyof KyselyDatabase extends never ? any : KyselyDatabase>
+/**
+ * Extend this interface through module augmentation to describe your database schema.
+ */
+interface KyselyDatabase {}
 
 interface DialectOptions {
   /**
@@ -43,12 +43,27 @@ interface LifecycleOptions {
   log?: never
 }
 
-export type FastifyKyselyOptions = (DialectOptions | LifecycleOptions) & {
+// Accept any Kysely schema until the application augments KyselyDatabase.
+type ManagedDatabase = Kysely<keyof KyselyDatabase extends never ? any : KyselyDatabase>
+
+/**
+ * Register with a Kysely dialect or with both `createDb` and `destroyDb` callbacks.
+ */
+type FastifyKyselyOptions = (DialectOptions | LifecycleOptions) & {
   /**
    * Expose the database as request.db. Defaults to false.
    */
   decorateRequest?: boolean
 }
+
+/**
+ * Augment with `declareRequestDb: true` when this plugin decorates every request.
+ */
+interface FastifyKyselyTypeConfig {}
+
+type RequestDbDecoration = FastifyKyselyTypeConfig extends { declareRequestDb: true }
+  ? { db: Kysely<KyselyDatabase> }
+  : { db?: Kysely<KyselyDatabase> }
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -61,12 +76,10 @@ declare module 'fastify' {
     db: Kysely<KyselyDatabase>
   }
 
-  interface FastifyRequest {
-    /** Shared Kysely database when the plugin is registered with decorateRequest enabled. */
-    db?: Kysely<KyselyDatabase>
-  }
+  interface FastifyRequest extends RequestDbDecoration {}
 }
 
 declare const fastifyKysely: FastifyPluginAsync<FastifyKyselyOptions>
 
+export type { FastifyKyselyOptions, FastifyKyselyTypeConfig, KyselyDatabase }
 export default fastifyKysely

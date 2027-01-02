@@ -16,15 +16,13 @@ npm i @techspikes/fastify-kysely
 
 ### Compatibility
 
-For production, use a Fastify release that includes the latest security fixes.
-The install example uses `^5.12.10` to include the
-[HTTP/2 security fix](https://github.com/fastify/fastify/security/advisories/GHSA-7qrp-hgc9-5878).
+| Plugin version | Fastify version | Kysely version |
+| -------------- | --------------- | -------------- |
+| `^2.0.0` | `^5.0.0` | `^0.29.7` |
+| `^1.0.0` | [Varies by release](https://github.com/techspikes/fastify-kysely/blob/v1.x/README.md) | [Varies by release](https://github.com/techspikes/fastify-kysely/blob/v1.x/README.md) |
 
-| Plugin version     | Fastify version | Kysely version |
-| ------------------ | --------------- | -------------- |
-| `2.0.0`            | `^5.0.0`        | `^0.29.7`      |
-| `1.0.3` to `1.0.4` | `^5.12.9`       | `^0.29.7`      |
-| `1.0.1` to `1.0.2` | `^5.8.5`        | `^0.29.0`      |
+In v2, the database is exposed on the Fastify instance by default. For upgrade
+steps, see [Migrate from v1 to v2](#migrate-from-v1-to-v2).
 
 ## Usage
 
@@ -76,10 +74,10 @@ await app.register(fastifyKysely, {
 })
 ```
 
-Both callbacks can be synchronous or asynchronous. Fastify waits for
-`createDb()` during startup and passes the returned instance to
-`destroyDb(db)` during shutdown, waiting for it to finish. If `createDb()`
-fails, the callback is responsible for cleaning up any resources it allocated.
+Both callbacks can be synchronous or asynchronous. The plugin awaits
+`createDb()` during startup. On shutdown, it passes the returned instance to
+`destroyDb(db)` and waits for cleanup to finish. If `createDb()` fails, the
+callback is responsible for cleaning up any resources it allocated.
 If a later plugin fails to start after the database plugin has registered its
 shutdown hook, call `app.close()` to run that hook.
 
@@ -98,22 +96,23 @@ app.get('/health', async (request) => {
 await app.listen({ port: 3000 })
 ```
 
-Both registration forms expose `app.db` and `request.server.db` by default.
-Set `decorateRequest: true` to also expose `request.db` for existing handlers.
-TypeScript declares `request.db` as optional because it depends on this setting.
-
 A scope and its descendants share the same Kysely instance. If the registration
 scope already has or inherits an instance `db` decorator, startup fails with
-`FST_ERR_DEC_ALREADY_PRESENT` before creating a database. With
-request decoration enabled, an existing or inherited request `db` decorator
-causes the same startup error.
+`FST_ERR_DEC_ALREADY_PRESENT` before creating a database.
 
 ## Switch databases by environment
 
-Install [@techspikes/attach](https://github.com/techspikes/attach) and use a
-Node.js preload to select PGlite for local development or PostgreSQL with the
-`pg` driver for production. Both preloads register the Lifecycle options
-under the same `database` key.
+The following example shows how to run the same Fastify app with PGlite for
+local development and PostgreSQL for production.
+
+Start `app.mjs` with the `local-db.mjs` preload locally or the
+`production-db.mjs` preload in production. Both files register the database
+configuration under the `database` key that `app.mjs` reads.
+
+Before trying this example, install [@techspikes/attach](https://github.com/techspikes/attach).
+
+For local development, install `@electric-sql/pglite` and save the following
+preload as `local-db.mjs`.
 
 ```js
 // local-db.mjs
@@ -129,8 +128,8 @@ register('database', {
 })
 ```
 
-For production, install `pg` and set `DATABASE_URL` to the PostgreSQL
-connection string.
+For production, install `pg` and save the following preload as
+`production-db.mjs`. Set `DATABASE_URL` to the PostgreSQL connection string.
 
 ```js
 // production-db.mjs
@@ -148,7 +147,8 @@ register('database', {
 })
 ```
 
-The application uses the same key in both environments.
+Save the following code as `app.mjs`. It uses `use('database')` to read the
+configuration registered by whichever preload you choose.
 
 ```js
 // app.mjs
@@ -161,6 +161,7 @@ const app = Fastify()
 await app.register(fastifyKysely, use('database'))
 
 // Register routes here. They can use request.server.db.
+
 await app.listen({ port: 3000 })
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
@@ -170,17 +171,33 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 }
 ```
 
+Choose the command for your environment. The `--import` flag loads the
+corresponding database configuration before `app.mjs` starts.
+
 ```sh
 node --import ./local-db.mjs ./app.mjs
 node --import ./production-db.mjs ./app.mjs
 ```
 
+In another terminal, request `/health`. The app returns `{"ok":1}` when the
+query succeeds.
+
+```sh
+curl http://localhost:3000/health
+```
+
 ## Enable auditing with a preload
 
-Use this preload in place of `production-db.mjs`. It registers the same
-`database` key and assumes one Fastify app with PostgreSQL. Install
-[@techspikes/kysely-audit](https://github.com/techspikes/kysely-audit)
-and follow its Node.js and Kysely version requirements.
+The following example shows how to audit Kysely queries that read from selected
+PostgreSQL tables.
+
+Start the same `app.mjs` with `audited-db.mjs` in place of `production-db.mjs`.
+The preload creates an audit instance for one Fastify app and closes it on
+shutdown.
+
+Before trying this example, install
+[@techspikes/kysely-audit](https://github.com/techspikes/kysely-audit) and check
+its Node.js and Kysely version requirements.
 
 ```js
 // audited-db.mjs
@@ -209,6 +226,31 @@ register('database', {
 })
 ```
 
+To check the audit log, use a PostgreSQL database with a populated `items`
+table and an integer `id` primary key. Add this route to `app.mjs` before
+`app.listen()`.
+
+```js
+app.get('/items', async (request) => {
+  return request.server.db.selectFrom('items').select('id').limit(1).execute()
+})
+```
+
+Start the app with the auditing preload.
+
+```sh
+node --import ./audited-db.mjs ./app.mjs
+```
+
+In another terminal, request `/items` to run a query against the audited table.
+
+```sh
+curl http://localhost:3000/items
+```
+
+Press Ctrl+C in the app's terminal to shut it down and flush any pending audit
+entries. Look for an entry for `items` in that terminal.
+
 ## Exports
 
 The default export is the Fastify plugin.
@@ -217,16 +259,44 @@ The default export is the Fastify plugin.
 import fastifyKysely from '@techspikes/fastify-kysely'
 ```
 
-TypeScript users can also import the option and schema extension types.
+## Migrate from v1 to v2
 
-```ts
-import type { FastifyKyselyOptions, KyselyDatabase } from '@techspikes/fastify-kysely'
+Upgrade the plugin and check your Fastify and Kysely versions against the
+[compatibility table](#compatibility).
+
+```sh
+npm i @techspikes/fastify-kysely@^2
 ```
+
+In v1, the plugin exposed the database as `request.db` by default. In v2,
+update your route handlers and hooks as shown below to use the database
+exposed on the Fastify instance.
+
+```diff
+- const db = request.db
++ const db = request.server.db
+```
+
+To keep existing handlers using `request.db` during migration, add
+`decorateRequest: true` to your registration options.
+
+```js
+await app.register(fastifyKysely, { dialect, decorateRequest: true })
+```
+
+Your existing [dialect options](#dialect) work with v2. For custom database
+initialization and cleanup, use the [lifecycle options](#lifecycle).
+
+If the registration scope already has or inherits a Fastify instance `db`
+decorator, rename or remove that decorator before upgrading. With
+`decorateRequest: true`, the same applies to a request `db` decorator.
+Either collision causes startup to fail with `FST_ERR_DEC_ALREADY_PRESENT`
+before the plugin creates the database.
 
 ## TypeScript
 
-The package includes TypeScript declarations. Extend `KyselyDatabase` to
-describe your schema.
+To get table and column autocomplete and type checking in queries through
+`app.db` or `request.server.db`, extend `KyselyDatabase` with your schema.
 
 ```ts
 import '@techspikes/fastify-kysely'
@@ -241,12 +311,12 @@ declare module '@techspikes/fastify-kysely' {
 }
 ```
 
-After augmentation, `fastify.db` and `request.server.db` are typed as
-`Kysely<KyselyDatabase>`. If you provide `createDb()`, its returned instance
-must match the augmented schema.
+The following route uses `request.server.db` to look up an item by name.
+TypeScript checks the `items` table and its `name` and `price` columns against
+the schema above.
 
 ```ts
-fastify.get('/items/:name', async (request) => {
+app.get<{ Params: { name: string } }>('/items/:name', async (request) => {
   return request.server.db
     .selectFrom('items')
     .select(['name', 'price'])
@@ -255,22 +325,43 @@ fastify.get('/items/:name', async (request) => {
 })
 ```
 
-### Type the preload registry
-
-Augment `PreloadRegistry` in a TypeScript file included in your project.
-Then `register('database', options)` checks the options against
-`FastifyKyselyOptions`, and `use('database')` returns that type.
+If you register the plugin with the lifecycle options, use
+`Kysely<KyselyDatabase>` for the instance returned by `createDb()` and
+`FastifyKyselyOptions` for the registration options. See [Lifecycle](#lifecycle).
 
 ```ts
-import '@techspikes/attach'
-import type { FastifyKyselyOptions } from '@techspikes/fastify-kysely'
+import { PGlite } from '@electric-sql/pglite'
+import { Kysely, PGliteDialect } from 'kysely'
+import type { FastifyKyselyOptions, KyselyDatabase } from '@techspikes/fastify-kysely'
 
-declare module '@techspikes/attach' {
-  interface PreloadRegistry {
-    database: FastifyKyselyOptions
+const options: FastifyKyselyOptions = {
+  createDb: () => new Kysely<KyselyDatabase>({
+    dialect: new PGliteDialect({ pglite: new PGlite() }),
+  }),
+  destroyDb: (db) => db.destroy(),
+}
+```
+
+### Migrating from v1 to v2
+
+The plugin's type declarations mark `request.db` as optional by default.
+In v2.1 and later, if you enable request decoration for all your routes with
+`decorateRequest: true`, add the following declaration to use `request.db` as
+`Kysely<KyselyDatabase>` without checking for `undefined`.
+
+```ts
+import '@techspikes/fastify-kysely'
+
+declare module '@techspikes/fastify-kysely' {
+  interface FastifyKyselyTypeConfig {
+    declareRequestDb: true
   }
 }
 ```
+
+In v2, `FastifyKyselyOptions` is a union of the dialect and lifecycle options.
+If an interface in your application extends `FastifyKyselyOptions`, use a type
+intersection to combine the plugin options with your application's fields.
 
 ## Development
 

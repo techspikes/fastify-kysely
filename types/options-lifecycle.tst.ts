@@ -6,7 +6,6 @@ import fastifyKysely, {
   type KyselyDatabase,
 } from '@techspikes/fastify-kysely'
 
-// Model an application that augments the plugin with its own schema.
 declare module '@techspikes/fastify-kysely' {
   interface KyselyDatabase {
     items: { name: string }
@@ -49,8 +48,7 @@ test('accepts a database lifecycle and requires the augmented schema', () => {
   expect(app.db.selectFrom).type.toBeCallableWith('items')
 })
 
-test('decorates FastifyInstance with db and optionally exposes it on requests', () => {
-  // The instance and request access paths retain the augmented schema.
+test('preserves the augmented schema on the instance and optional request decorators', () => {
   expect<FastifyInstance['db']>().type.toBe<Kysely<KyselyDatabase>>()
   expect<FastifyRequest['server']['db']>().type.toBe<Kysely<KyselyDatabase>>()
   expect<FastifyRequest['db']>().type.toBe<Kysely<KyselyDatabase> | undefined>()
