@@ -1,7 +1,7 @@
 {
   "name": "@techspikes/fastify-kysely",
-  "version": "2.1.0",
-  "description": "A simple Fastify Kysely plugin",
+  "version": "2.1.1",
+  "description": "Fastify plugin for Kysely with lifecycle callbacks",
   "author": "knzbr <87257088+knzbr@users.noreply.github.com>",
   "license": "MIT",
   "type": "module",
@@ -18,7 +18,7 @@
   },
   "peerDependencies": {
     "fastify": "^5.0.0",
-    "kysely": "^0.29.7"
+    "kysely": "^0.29.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.8",

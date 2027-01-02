@@ -18,13 +18,24 @@ npm i @techspikes/fastify-kysely
 
 | Plugin version | Fastify version | Kysely version |
 | -------------- | --------------- | -------------- |
-| `^2.0.0` | `^5.0.0` | `^0.29.7` |
+| `^2.0.0` | `^5.0.0` | `^0.29.0` |
 | `^1.0.0` | [Varies by release](https://github.com/techspikes/fastify-kysely/blob/v1.x/README.md) | [Varies by release](https://github.com/techspikes/fastify-kysely/blob/v1.x/README.md) |
 
 In v2, the database is exposed on the Fastify instance by default. For upgrade
 steps, see [Migrate from v1 to v2](#migrate-from-v1-to-v2).
 
 ## Usage
+
+Run the [basic example](examples/basic.mjs) from the repository root. It uses
+an in-memory PGlite database.
+
+```sh
+npm install
+(cd examples && node basic.mjs)
+```
+
+In another terminal, run `curl http://127.0.0.1:3000/health` to get `{"ok":1}`.
+Press `Ctrl+C` in the server terminal to stop it.
 
 Choose one of the following registration forms. The plugin rejects mixed or
 incomplete configurations before creating the database.
