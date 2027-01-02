@@ -35,18 +35,32 @@ Import `@techspikes/fastify-kysely` and register it as any other plugin.
 
 ```js
 import { PGlite } from '@electric-sql/pglite'
-import Fastify from 'fastify'
 import { PGliteDialect } from 'kysely'
+import Fastify from 'fastify'
 import fastifyKysely from '@techspikes/fastify-kysely'
 
+// Open an in-memory PostgreSQL database with PGlite.
+const pglite = new PGlite()
+
+// Create the Fastify server that will serve the item route.
 const fastify = Fastify()
 
+// Register the plugin so route handlers can query PGlite through request.db.
 await fastify.register(fastifyKysely, {
   dialect: new PGliteDialect({
-    pglite: new PGlite(),
+    pglite,
   }),
 })
 
+// Create the table and seed the in-memory database before accepting requests.
+fastify.addHook('onReady', async () => {
+  await pglite.exec(`
+    create table items (name text primary key, price integer not null);
+    insert into items (name, price) values ('apple', 100);
+  `)
+})
+
+// Look up an item by name and return 404 if it does not exist.
 fastify.get('/items/:name', async (request, reply) => {
   const item = await request.db
     .selectFrom('items')
