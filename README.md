@@ -3,7 +3,7 @@
 [![Node.js CI](https://github.com/techspikes/fastify-kysely/actions/workflows/ci.yml/badge.svg)](https://github.com/techspikes/fastify-kysely/actions/workflows/ci.yml)
 [![Coverage](https://codecov.io/gh/techspikes/fastify-kysely/branch/main/graph/badge.svg)](https://app.codecov.io/gh/techspikes/fastify-kysely)
 [![neostandard javascript style](https://img.shields.io/badge/code_style-neostandard-brightgreen?style=flat)](https://github.com/neostandard/neostandard)
-[![npm version](https://img.shields.io/npm/v/%40techspikes/fastify-kysely?style=flat)](https://www.npmjs.com/package/@techspikes/fastify-kysely)
+[![npm v1 version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdata.jsdelivr.com%2Fv1%2Fpackages%2Fnpm%2F%40techspikes%2Ffastify-kysely%2Fresolved%3Fspecifier%3D1.x&query=%24.version&label=npm%20v1&prefix=v&style=flat)](https://www.npmjs.com/package/@techspikes/fastify-kysely?activeTab=versions)
 
 A simple Fastify Kysely plugin that attaches a shared Kysely database instance
 to every request as `request.db`.
@@ -15,15 +15,9 @@ database instance through each route.
 ## Install
 
 ```sh
-npm i @techspikes/fastify-kysely
+npm i @techspikes/fastify-kysely@^1
 ```
 
-Install Kysely, Fastify, and the driver for your database as well. The example
-below uses PGlite, an embedded PostgreSQL-compatible database.
-
-```sh
-npm i fastify@^5.12.9 kysely@^0.29.7 @electric-sql/pglite
-```
 
 ### Compatibility
 
@@ -136,7 +130,7 @@ declare module '@techspikes/fastify-kysely' {
 After augmentation, `request.db` is typed as `Kysely<KyselyDatabase>`.
 
 ```ts
-fastify.get('/items/:name', async (request) => {
+fastify.get<{ Params: { name: string } }>('/items/:name', async (request) => {
   return request.db
     .selectFrom('items')
     .select(['name', 'price'])
